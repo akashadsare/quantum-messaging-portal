@@ -1,0 +1,179 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <div>
+        <a href="{{ url_for('index') }}" class="btn btn-outline-secondary btn-sm">
+            <i class="fas fa-arrow-left me-1"></i>Back
+        </a>
+        <h3 class="d-inline ms-3"><span class="badge bg-success me-2">ENCRYPTED</span>{{ other_user.username }}</h3>
+    </div>
+    <small class="text-muted">Quantum-Safe Conversation</small>
+</div>
+
+<div class="conversation-container" style="height: 400px; overflow-y: auto; border: 1px solid #dee2e6; border-radius: 10px; padding: 15px; background: #f8f9fa;">
+    {% for message in messages %}
+        <div class="message mb-3 {% if message.sender_id == current_user.id %}text-end{% endif %}">
+            <div class="message-bubble d-inline-block p-3 rounded-3 {% if message.sender_id == current_user.id %}bg-primary text-white{% else %}bg-white border{% endif %}" 
+                 style="max-width: 70%; cursor: pointer;" 
+                 onclick="decryptAndShow('{{ message.id }}', this)">
+                <div class="encrypted-indicator">
+                    <small><i class="fas fa-lock"></i> Encrypted Message - Click to decrypt</small>
+                </div>
+                <div class="decrypted-content d-none"></div>
+                <div class="message-time mt-2">
+                    <small class="{% if message.sender_id == current_user.id %}text-light{% else %}text-muted{% endif %}">
+                        {{ message.timestamp.strftime('%m/%d %H:%M') }}
+                        {% if message.sender_id == current_user.id %}
+                            {% if message.read_status %}✓✓{% else %}✓{% endif %}
+                        {% endif %}
+                    </small>
+                </div>
+            </div>
+        </div>
+    {% endfor %}
+</div>
+
+<!-- Quick Reply Form -->
+<div class="mt-4">
+    <form id="quickReplyForm" class="d-flex">
+        <input type="hidden" id="recipientId" value="{{ other_user.id }}">
+        <input type="text" class="form-control me-2" id="quickMessage" placeholder="Type your message..." required>
+        <button type="submit" class="btn btn-primary">
+            <i class="fas fa-paper-plane me-1"></i>Send
+        </button>
+    </form>
+</div>
+
+<script>
+// Quick reply functionality
+document.getElementById('quickReplyForm').addEventListener('submit', async function(e) {
+    e.preventDefault();
+    
+    const recipientId = document.getElementById('recipientId').value;
+    const messageText = document.getElementById('quickMessage').value;
+    
+    if (!messageText.trim()) return;
+    
+    try {
+        const response = await fetch('/send', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                recipient_id: recipientId,
+                message: messageText
+            })
+        });
+        
+        if (response.ok) {
+            document.getElementById('quickMessage').value = '';
+            loadNewMessages(); // Load new messages without refresh
+        } else {
+            const errorData = await response.json();
+            alert('Failed to send message: ' + errorData.error);
+        }
+    } catch (error) {
+        alert('Error sending message: ' + error.message);
+    }
+});
+
+// Wait for decryptMessage function to be available
+function waitForDecryptFunction() {
+    return new Promise((resolve) => {
+        if (typeof window.decryptMessage === 'function') {
+            resolve();
+        } else {
+            setTimeout(() => {
+                waitForDecryptFunction().then(resolve);
+            }, 100);
+        }
+    });
+}
+
+// Decrypt message on click
+async function decryptAndShow(messageId, element) {
+    const encryptedIndicator = element.querySelector('.encrypted-indicator');
+    const decryptedContent = element.querySelector('.decrypted-content');
+    
+    if (!decryptedContent.classList.contains('d-none')) {
+        return; // Already decrypted
+    }
+    
+    encryptedIndicator.innerHTML = '<small><i class="fas fa-spinner fa-spin"></i> Decrypting...</small>';
+    
+    try {
+        // Wait for decryptMessage function to be available
+        await waitForDecryptFunction();
+        
+        const plaintext = await window.decryptMessage(messageId);
+        console.log('Decrypted plaintext:', plaintext);
+        encryptedIndicator.classList.add('d-none');
+        decryptedContent.innerHTML = `<div class="text-break">${plaintext}</div>`;
+        decryptedContent.classList.remove('d-none');
+        console.log('Message displayed successfully');
+    } catch (error) {
+        console.error('Decryption error:', error);
+        let errorMessage = error.message;
+        let showKeyLink = false;
+        
+        if (error.message.includes('Failed to fetch') || error.message.includes('Network')) {
+            errorMessage = 'Network error. Please check your connection and try again.';
+        } else if (error.message.includes('No private key')) {
+            errorMessage = 'No private key found. Please import your private key.';
+            showKeyLink = true;
+        } else if (error.message.includes('Only the message recipient can decrypt')) {
+            errorMessage = 'You can only decrypt messages sent to you, not messages you sent.';
+        } else if (error.message.includes('not compatible') || error.message.includes('Key validation failed')) {
+            errorMessage = 'Your private key is not compatible with your account. Please import the correct key.';
+            showKeyLink = true;
+        } else if (error.message.includes('Decryption failed')) {
+            errorMessage = 'Decryption failed. This may be due to an incorrect private key or corrupted message.';
+            showKeyLink = true;
+        } else if (error.message.includes('Message not found')) {
+            errorMessage = 'Message not found or access denied.';
+        } else {
+            errorMessage = `Decryption error: ${errorMessage}`;
+        }
+        
+        let errorHtml = `<small class="text-danger"><i class="fas fa-exclamation-triangle"></i> ${errorMessage}</small>`;
+        if (showKeyLink) {
+            errorHtml += '<br><small><a href="/key_backup" class="text-primary">Import Private Key</a></small>';
+        }
+        encryptedIndicator.innerHTML = errorHtml;
+    }
+}
+
+// Load new messages
+async function loadNewMessages() {
+    try {
+        const response = await fetch(window.location.href);
+        const html = await response.text();
+        const parser = new DOMParser();
+        const doc = parser.parseFromString(html, 'text/html');
+        const newContainer = doc.querySelector('.conversation-container');
+        
+        if (newContainer) {
+            document.querySelector('.conversation-container').innerHTML = newContainer.innerHTML;
+            const container = document.querySelector('.conversation-container');
+            container.scrollTop = container.scrollHeight;
+        }
+    } catch (error) {
+        console.error('Failed to load new messages:', error);
+    }
+}
+
+// Auto-refresh messages every 3 seconds
+setInterval(loadNewMessages, 3000);
+
+// Auto-scroll to bottom and ensure scripts are loaded
+document.addEventListener('DOMContentLoaded', function() {
+    const container = document.querySelector('.conversation-container');
+    if (container) {
+        container.scrollTop = container.scrollHeight;
+    }
+    
+    // Log function availability for debugging
+    console.log('window.decryptMessage available:', typeof window.decryptMessage);
+});
+</script>
+{% endblock %}

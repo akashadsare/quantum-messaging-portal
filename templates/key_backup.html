@@ -1,0 +1,237 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-md-8">
+        <div class="card">
+            <div class="card-header bg-info">
+                <h4 class="mb-0"><i class="fas fa-key me-2"></i>Key Backup & Recovery</h4>
+            </div>
+            <div class="card-body">
+                <div class="row">
+                    <div class="col-md-12 mb-4">
+                        <h5>Import Private Key</h5>
+                        <div class="mb-3">
+                            <label for="importKey" class="form-label">Paste your private key:</label>
+                            <textarea class="form-control" id="importKey" rows="4" placeholder="Paste your Kyber512 private key here..."></textarea>
+                        </div>
+                        <button class="btn btn-primary" onclick="importPrivateKey()">
+                            <i class="fas fa-upload me-2"></i>Import Key
+                        </button>
+                        <button class="btn btn-info ms-2" onclick="validateCurrentKey()">
+                            <i class="fas fa-check me-2"></i>Validate Current Key
+                        </button>
+                        <div id="importResult" class="mt-3"></div>
+                    </div>
+                    <div class="col-md-6">
+                        <h5>Backup Your Keys</h5>
+                        <div class="mb-3">
+                            <label for="masterPassword" class="form-label">Master Password</label>
+                            <input type="password" class="form-control" id="masterPassword" placeholder="Enter master password">
+                        </div>
+                        <button class="btn btn-primary" onclick="createBackup()">
+                            <i class="fas fa-download me-2"></i>Create Encrypted Backup
+                        </button>
+                        <div id="backupResult" class="mt-3"></div>
+                    </div>
+                    <div class="col-md-6">
+                        <h5>Restore From Backup</h5>
+                        <div class="mb-3">
+                            <label for="backupFile" class="form-label">Backup File</label>
+                            <input type="file" class="form-control" id="backupFile" accept=".json">
+                        </div>
+                        <div class="mb-3">
+                            <label for="restorePassword" class="form-label">Master Password</label>
+                            <input type="password" class="form-control" id="restorePassword" placeholder="Enter master password">
+                        </div>
+                        <button class="btn btn-success" onclick="restoreBackup()">
+                            <i class="fas fa-undo me-2"></i>Restore Keys
+                        </button>
+                        <div id="restoreResult" class="mt-3"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+async function importPrivateKey() {
+    const key = document.getElementById('importKey').value.trim();
+    if (!key) {
+        document.getElementById('importResult').innerHTML = '<div class="alert alert-danger">Please paste a private key</div>';
+        return;
+    }
+    
+    // Validate the key before importing
+    try {
+        localStorage.setItem('kyber_private_key', key);
+        const validation = await window.validatePrivateKey();
+        
+        if (validation.status === 'success') {
+            document.getElementById('importResult').innerHTML = '<div class="alert alert-success">Private key imported and validated successfully! You can now decrypt messages.</div>';
+        } else {
+            document.getElementById('importResult').innerHTML = '<div class="alert alert-warning">Private key imported but validation failed: ' + validation.message + '</div>';
+        }
+    } catch (error) {
+        document.getElementById('importResult').innerHTML = '<div class="alert alert-danger">Key validation failed: ' + error.message + '</div>';
+    }
+    
+    document.getElementById('importKey').value = '';
+}
+
+async function validateCurrentKey() {
+    const currentKey = localStorage.getItem('kyber_private_key');
+    if (!currentKey) {
+        document.getElementById('importResult').innerHTML = '<div class="alert alert-warning">No private key found in storage</div>';
+        return;
+    }
+    
+    try {
+        const validation = await window.validatePrivateKey();
+        
+        if (validation.status === 'success') {
+            document.getElementById('importResult').innerHTML = '<div class="alert alert-success">Current private key is valid and compatible with your account</div>';
+        } else {
+            document.getElementById('importResult').innerHTML = '<div class="alert alert-danger">Current private key validation failed: ' + validation.message + '</div>';
+        }
+    } catch (error) {
+        document.getElementById('importResult').innerHTML = '<div class="alert alert-danger">Key validation error: ' + error.message + '</div>';
+    }
+}
+
+async function createBackup() {
+    const privateKey = localStorage.getItem('kyber_private_key');
+    const masterPassword = document.getElementById('masterPassword').value;
+    
+    if (!privateKey) {
+        document.getElementById('backupResult').innerHTML = '<div class="alert alert-danger">No private key found</div>';
+        return;
+    }
+    
+    if (!masterPassword) {
+        document.getElementById('backupResult').innerHTML = '<div class="alert alert-danger">Please enter master password</div>';
+        return;
+    }
+    
+    try {
+        // Encrypt private key with master password
+        const encryptedKey = await encryptWithPassword(privateKey, masterPassword);
+        const backup = {
+            version: '1.0',
+            timestamp: new Date().toISOString(),
+            encrypted_private_key: encryptedKey,
+            username: '{{ current_user.username }}'
+        };
+        
+        // Download backup file
+        const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `kyber_backup_${new Date().toISOString().split('T')[0]}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+        
+        document.getElementById('backupResult').innerHTML = '<div class="alert alert-success">Backup created successfully!</div>';
+    } catch (error) {
+        document.getElementById('backupResult').innerHTML = '<div class="alert alert-danger">Backup failed: ' + error.message + '</div>';
+    }
+}
+
+async function restoreBackup() {
+    const fileInput = document.getElementById('backupFile');
+    const masterPassword = document.getElementById('restorePassword').value;
+    
+    if (!fileInput.files[0]) {
+        document.getElementById('restoreResult').innerHTML = '<div class="alert alert-danger">Please select backup file</div>';
+        return;
+    }
+    
+    if (!masterPassword) {
+        document.getElementById('restoreResult').innerHTML = '<div class="alert alert-danger">Please enter master password</div>';
+        return;
+    }
+    
+    try {
+        const fileContent = await fileInput.files[0].text();
+        const backup = JSON.parse(fileContent);
+        
+        // Decrypt private key
+        const privateKey = await decryptWithPassword(backup.encrypted_private_key, masterPassword);
+        
+        // Store in localStorage
+        localStorage.setItem('kyber_private_key', privateKey);
+        
+        document.getElementById('restoreResult').innerHTML = '<div class="alert alert-success">Keys restored successfully!</div>';
+        setTimeout(() => location.reload(), 2000);
+    } catch (error) {
+        document.getElementById('restoreResult').innerHTML = '<div class="alert alert-danger">Restore failed: ' + error.message + '</div>';
+    }
+}
+
+async function encryptWithPassword(data, password) {
+    const encoder = new TextEncoder();
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    
+    const key = await crypto.subtle.importKey(
+        'raw',
+        encoder.encode(password),
+        { name: 'PBKDF2' },
+        false,
+        ['deriveKey']
+    );
+    
+    const derivedKey = await crypto.subtle.deriveKey(
+        { name: 'PBKDF2', salt, iterations: 100000, hash: 'SHA-256' },
+        key,
+        { name: 'AES-GCM', length: 256 },
+        false,
+        ['encrypt']
+    );
+    
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const encrypted = await crypto.subtle.encrypt(
+        { name: 'AES-GCM', iv },
+        derivedKey,
+        encoder.encode(data)
+    );
+    
+    return btoa(JSON.stringify({
+        salt: Array.from(salt),
+        iv: Array.from(iv),
+        data: Array.from(new Uint8Array(encrypted))
+    }));
+}
+
+async function decryptWithPassword(encryptedData, password) {
+    const encoder = new TextEncoder();
+    const decoder = new TextDecoder();
+    const { salt, iv, data } = JSON.parse(atob(encryptedData));
+    
+    const key = await crypto.subtle.importKey(
+        'raw',
+        encoder.encode(password),
+        { name: 'PBKDF2' },
+        false,
+        ['deriveKey']
+    );
+    
+    const derivedKey = await crypto.subtle.deriveKey(
+        { name: 'PBKDF2', salt: new Uint8Array(salt), iterations: 100000, hash: 'SHA-256' },
+        key,
+        { name: 'AES-GCM', length: 256 },
+        false,
+        ['decrypt']
+    );
+    
+    const decrypted = await crypto.subtle.decrypt(
+        { name: 'AES-GCM', iv: new Uint8Array(iv) },
+        derivedKey,
+        new Uint8Array(data)
+    );
+    
+    return decoder.decode(decrypted);
+}
+</script>
+{% endblock %}

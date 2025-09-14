@@ -1,0 +1,126 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-md-8">
+        <div class="card">
+            <div class="card-header bg-warning">
+                <h4 class="mb-0"><i class="fas fa-exclamation-triangle text-warning"></i> Important: Save Your Private Key</h4>
+            </div>
+            <div class="card-body">
+                <div class="alert alert-danger">
+                    <strong>Critical Security Notice:</strong> This is your quantum-resistant private key. You must save it securely to decrypt messages. This key will only be shown once!
+                </div>
+                
+                <div class="mb-3">
+                    <label for="privateKey" class="form-label">Your Kyber512 Private Key:</label>
+                    <textarea class="form-control" id="privateKey" rows="8" readonly>{{ private_key }}</textarea>
+                </div>
+                
+                {% if dh_private_key %}
+                <div class="mb-3">
+                    <label for="dhPrivateKey" class="form-label">Your Double Ratchet Private Key:</label>
+                    <textarea class="form-control" id="dhPrivateKey" rows="4" readonly>{{ dh_private_key }}</textarea>
+                </div>
+                {% endif %}
+                
+                <div class="d-grid gap-2">
+                    <button class="btn btn-primary" onclick="downloadKey()">
+                        <i class="fas fa-download me-2"></i>Download Key File
+                    </button>
+                    <button class="btn btn-success" onclick="copyToClipboard()">
+                        <i class="fas fa-copy me-2"></i>Copy to Clipboard
+                    </button>
+                    <button class="btn btn-info" onclick="saveToSecureStorage()">
+                        <i class="fas fa-shield-alt me-2"></i>Save to Secure Storage
+                    </button>
+                    <a href="{{ url_for('index') }}" class="btn btn-secondary">
+                        <i class="fas fa-arrow-right me-2"></i>Continue to Inbox
+                    </a>
+                </div>
+                
+                <div class="mt-3">
+                    <small class="text-muted">
+                        <strong>Security Recommendations:</strong>
+                        <ul>
+                            <li>Download and store the key file in a secure location</li>
+                            <li>Consider using a password manager</li>
+                            <li>Never share this private key with anyone</li>
+                            <li>The browser storage option is for demo purposes only</li>
+                        </ul>
+                    </small>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+function downloadKey() {
+    const kyberKey = document.getElementById('privateKey').value;
+    const dhKeyElement = document.getElementById('dhPrivateKey');
+    const dhKey = dhKeyElement ? dhKeyElement.value : '';
+    
+    let content = 'Kyber512 Private Key:\n' + kyberKey;
+    if (dhKey) {
+        content += '\n\nDouble Ratchet Private Key:\n' + dhKey;
+    }
+    
+    const blob = new Blob([content], { type: 'text/plain' });
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'quantum_private_keys.txt';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.URL.revokeObjectURL(url);
+}
+
+async function copyToClipboard() {
+    const key = document.getElementById('privateKey').value;
+    try {
+        await navigator.clipboard.writeText(key);
+        showSuccess('Private key copied to clipboard!');
+    } catch (error) {
+        showError('Failed to copy to clipboard');
+    }
+}
+
+function saveToSecureStorage() {
+    const kyberKey = document.getElementById('privateKey').value;
+    const dhKeyElement = document.getElementById('dhPrivateKey');
+    const dhKey = dhKeyElement ? dhKeyElement.value : '';
+    
+    try {
+        sessionStorage.setItem('secure_kyber_key', kyberKey);
+        if (dhKey) {
+            sessionStorage.setItem('secure_dh_key', dhKey);
+        }
+        showSuccess('Private keys saved to secure session storage!');
+    } catch (error) {
+        showError('Failed to save keys securely: ' + error.message);
+    }
+}
+
+function showSuccess(message) {
+    const div = document.createElement('div');
+    div.className = 'alert alert-success alert-dismissible fade show mt-3';
+    div.innerHTML = `${message} <button type="button" class="btn-close" data-bs-dismiss="alert"></button>`;
+    document.querySelector('.card-body').appendChild(div);
+}
+
+function showError(message) {
+    const div = document.createElement('div');
+    div.className = 'alert alert-danger alert-dismissible fade show mt-3';
+    div.innerHTML = `${message} <button type="button" class="btn-close" data-bs-dismiss="alert"></button>`;
+    document.querySelector('.card-body').appendChild(div);
+}
+
+// Automatically save to secure session storage on page load
+document.addEventListener('DOMContentLoaded', function() {
+    saveToSecureStorage();
+    console.log('Private keys automatically saved to secure session storage');
+});
+</script>
+{% endblock %}
